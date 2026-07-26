@@ -1,0 +1,347 @@
+-- [ 👑 NIHAO HUD - SANITY, VOLUME & ESP CONTROL ] --
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local SoundService = game:GetService("SoundService")
+local Workspace = game:GetService("Workspace")
+local CoreGui = game:GetService("CoreGui")
+local UserInputService = game:GetService("UserInputService")
+local CollectionService = game:GetService("CollectionService")
+
+local localPlayer = Players.LocalPlayer
+local infiniteSanityActive = false
+local customVolume = nil
+local espActive = false
+
+local function addCorner(parent, radius)
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, radius)
+    corner.Parent = parent
+    return corner
+end
+
+-- Limpa a HUD anterior caso já exista
+local function cleanOldHUD()
+    for _, gui in pairs(localPlayer:WaitForChild("PlayerGui"):GetChildren()) do
+        if gui.Name == "NihaoHUD" then gui:Destroy() end
+    end
+    pcall(function()
+        if CoreGui:FindFirstChild("NihaoHUD") then CoreGui.NihaoHUD:Destroy() end
+    end)
+end
+cleanOldHUD()
+
+local sg = Instance.new("ScreenGui")
+sg.Name = "NihaoHUD"
+sg.ResetOnSpawn = false
+sg.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local function parentHUD()
+    if type(gethui) == "function" then
+        pcall(function() sg.Parent = gethui() end)
+    end
+    if not sg.Parent then
+        local success = pcall(function() sg.Parent = CoreGui end)
+        if not success or not sg.Parent then 
+            sg.Parent = localPlayer:WaitForChild("PlayerGui") 
+        end
+    end
+end
+parentHUD()
+
+-- ==========================================
+-- 🟢 BOTÃO DE TOGGLE (ABRIR/FECHAR)
+-- ==========================================
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(0, 35, 0, 35)
+toggleBtn.Position = UDim2.new(1, -50, 0.4, 0)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+toggleBtn.Text = "N"
+toggleBtn.TextColor3 = Color3.fromRGB(255, 215, 0)
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 16
+toggleBtn.Parent = sg
+addCorner(toggleBtn, 18)
+
+local toggleStroke = Instance.new("UIStroke")
+toggleStroke.Color = Color3.fromRGB(255, 215, 0)
+toggleStroke.Thickness = 1.5
+toggleStroke.Parent = toggleBtn
+
+-- ==========================================
+-- 🟢 PAINEL PRINCIPAL (Aumentado para 165px de altura)
+-- ==========================================
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.new(0, 160, 0, 165)
+mainFrame.Position = UDim2.new(1, -180, 0, 20)
+mainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+mainFrame.Visible = false
+mainFrame.Parent = sg
+addCorner(mainFrame, 8)
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Color = Color3.fromRGB(255, 215, 0)
+mainStroke.Thickness = 1.2
+mainStroke.Parent = mainFrame
+
+-- Título
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 24)
+title.BackgroundTransparency = 1
+title.Text = "NIHAO HUD"
+title.TextColor3 = Color3.fromRGB(255, 215, 0)
+title.Font = Enum.Font.GothamBold
+title.TextSize = 12
+title.Parent = mainFrame
+
+-- TextBox: Sanidade
+local sanityInput = Instance.new("TextBox")
+sanityInput.Size = UDim2.new(0.9, 0, 0, 24)
+sanityInput.Position = UDim2.new(0.05, 0, 0, 28)
+sanityInput.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+sanityInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+sanityInput.PlaceholderText = "Sanidade..."
+sanityInput.Font = Enum.Font.Gotham
+sanityInput.TextSize = 11
+sanityInput.Text = ""
+sanityInput.Parent = mainFrame
+addCorner(sanityInput, 4)
+
+-- Botão: Sanidade Infinita
+local infBtn = Instance.new("TextButton")
+infBtn.Size = UDim2.new(0.9, 0, 0, 24)
+infBtn.Position = UDim2.new(0.05, 0, 0, 56)
+infBtn.BackgroundColor3 = Color3.fromRGB(150, 30, 30)
+infBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+infBtn.Text = "Infinito (NaN)"
+infBtn.Font = Enum.Font.GothamBold
+infBtn.TextSize = 11
+infBtn.Parent = mainFrame
+addCorner(infBtn, 4)
+
+-- TextBox: Volume do Jogo
+local volumeInput = Instance.new("TextBox")
+volumeInput.Size = UDim2.new(0.9, 0, 0, 24)
+volumeInput.Position = UDim2.new(0.05, 0, 0, 84)
+volumeInput.BackgroundColor3 = Color3.fromRGB(40, 40, 40)
+volumeInput.TextColor3 = Color3.fromRGB(255, 255, 255)
+volumeInput.PlaceholderText = "Volume (Ex: 0.5)"
+volumeInput.Font = Enum.Font.Gotham
+volumeInput.TextSize = 11
+volumeInput.Text = ""
+volumeInput.Parent = mainFrame
+addCorner(volumeInput, 4)
+
+-- Botão: ESP Anomalia
+local espBtn = Instance.new("TextButton")
+espBtn.Size = UDim2.new(0.9, 0, 0, 24)
+espBtn.Position = UDim2.new(0.05, 0, 0, 112)
+espBtn.BackgroundColor3 = Color3.fromRGB(150, 30, 30)
+espBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+espBtn.Text = "ESP Anomalia: OFF"
+espBtn.Font = Enum.Font.GothamBold
+espBtn.TextSize = 11
+espBtn.Parent = mainFrame
+addCorner(espBtn, 4)
+
+-- ==========================================
+-- 🖱️ SISTEMA DE ARRASTAR (MÓVEL)
+-- ==========================================
+local dragging, dragInput, dragStart, startPos
+
+mainFrame.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = mainFrame.Position
+        
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+mainFrame.InputChanged:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        dragInput = input
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if input == dragInput and dragging then
+        local delta = input.Position - dragStart
+        mainFrame.Position = UDim2.new(
+            startPos.X.Scale, 
+            startPos.X.Offset + delta.X, 
+            startPos.Y.Scale, 
+            startPos.Y.Offset + delta.Y
+        )
+    end
+end)
+
+-- ==========================================
+-- ⚙️ LÓGICA DE FUNCIONAMENTO
+-- ==========================================
+
+-- Toggle HUD
+toggleBtn.MouseButton1Click:Connect(function()
+    mainFrame.Visible = not mainFrame.Visible
+end)
+
+-- Sanidade Customizada
+sanityInput.FocusLost:Connect(function()
+    local val = tonumber(sanityInput.Text)
+    if val then
+        infiniteSanityActive = false
+        infBtn.BackgroundColor3 = Color3.fromRGB(150, 30, 30)
+        pcall(function()
+            localPlayer:SetAttribute("Sanity", val)
+        end)
+    end
+end)
+
+-- Sanidade Infinita
+infBtn.MouseButton1Click:Connect(function()
+    infiniteSanityActive = not infiniteSanityActive
+    if infiniteSanityActive then
+        infBtn.BackgroundColor3 = Color3.fromRGB(30, 150, 30)
+    else
+        infBtn.BackgroundColor3 = Color3.fromRGB(150, 30, 30)
+    end
+end)
+
+task.spawn(function()
+    while task.wait(0.5) do
+        if infiniteSanityActive then
+            pcall(function()
+                local current = localPlayer:GetAttribute("Sanity")
+                if tostring(current) ~= "nan" then
+                    localPlayer:SetAttribute("Sanity", 0/0)
+                end
+            end)
+        end
+    end
+end)
+
+-- Sistema de Volume
+local function updateSound(sound)
+    if sound:IsA("Sound") and customVolume then
+        sound.Volume = customVolume
+    end
+end
+
+local function applyVolumeToAll()
+    for _, obj in pairs(Workspace:GetDescendants()) do updateSound(obj) end
+    for _, obj in pairs(SoundService:GetDescendants()) do updateSound(obj) end
+    for _, obj in pairs(Players:GetDescendants()) do updateSound(obj) end
+end
+
+volumeInput.FocusLost:Connect(function()
+    local val = tonumber(volumeInput.Text)
+    if val then
+        customVolume = val
+        applyVolumeToAll()
+    end
+end)
+
+local function onDescendantAdded(descendant)
+    if descendant:IsA("Sound") and customVolume then
+        task.defer(function()
+            descendant.Volume = customVolume
+        end)
+    end
+end
+
+Workspace.DescendantAdded:Connect(onDescendantAdded)
+SoundService.DescendantAdded:Connect(onDescendantAdded)
+Players.DescendantAdded:Connect(onDescendantAdded)
+
+-- ==========================================
+-- 👁️ LÓGICA DO ESP DE ANOMALIAS
+-- ==========================================
+
+local function clearAllESP()
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if obj.Name == "Final_Highlight" then
+            obj:Destroy()
+        end
+    end
+end
+
+local function updateESPForModel(model)
+    if not espActive then return end
+    if not model:IsA("Model") or model == localPlayer.Character then return end
+    
+    local isPatient = model:GetAttribute("IsPatient") == true
+    local isNpcTag = CollectionService:HasTag(model, "NPC")
+    
+    if not isPatient and not isNpcTag then return end
+
+    for _, desc in ipairs(model:GetDescendants()) do
+        if desc.Name == "Final_Highlight" then
+            desc:Destroy()
+        end
+    end
+
+    local isSkinwalkerAttr = model:GetAttribute("Skinwalker") == true
+    local hasSkinwalkerTag = CollectionService:HasTag(model, "Skinwalker")
+    local isAnomaly = isSkinwalkerAttr or hasSkinwalkerTag
+
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "Final_Highlight"
+    highlight.Adornee = model
+    highlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+
+    if isAnomaly then
+        highlight.FillColor = Color3.fromRGB(255, 60, 60)
+        highlight.FillTransparency = 0.65
+        highlight.OutlineColor = Color3.fromRGB(255, 0, 0)
+        highlight.OutlineTransparency = 0
+    else
+        highlight.FillColor = Color3.fromRGB(60, 255, 60)
+        highlight.FillTransparency = 0.65
+        highlight.OutlineColor = Color3.fromRGB(0, 255, 0)
+        highlight.OutlineTransparency = 0
+    end
+
+    highlight.Parent = model
+end
+
+-- Botão de Ligar/Desligar ESP
+espBtn.MouseButton1Click:Connect(function()
+    espActive = not espActive
+    if espActive then
+        espBtn.BackgroundColor3 = Color3.fromRGB(30, 150, 30)
+        espBtn.Text = "ESP Anomalia: ON"
+        
+        -- Varre o mapa para aplicar nos que já estão lá
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("Model") then
+                task.spawn(function()
+                    task.wait(0.2)
+                    updateESPForModel(obj)
+                end)
+            end
+        end
+    else
+        espBtn.BackgroundColor3 = Color3.fromRGB(150, 30, 30)
+        espBtn.Text = "ESP Anomalia: OFF"
+        clearAllESP()
+    end
+end)
+
+-- Monitora novos spawns
+Workspace.DescendantAdded:Connect(function(obj)
+    if obj:IsA("Model") then
+        task.spawn(function()
+            task.wait(0.6)
+            if espActive then
+                updateESPForModel(obj)
+            end
+        end)
+    end
+end)
+
+print("👑 Nihao HUD completa ativada com sucesso!")
